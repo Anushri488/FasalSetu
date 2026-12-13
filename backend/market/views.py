@@ -22,7 +22,7 @@ from .serializers import (
     VehicleTypeSerializer,
 )
 from .services import forecast as forecast_svc
-from .services import clean, geo, profit
+from .services import clean, daily, geo, profit
 
 
 class ExternalThrottle(UserRateThrottle):
@@ -84,7 +84,7 @@ def _price_row(p: MandiPrice, today):
 def latest_prices(crop, *, state=None, district=None, mandi_ids=None, days=15):
     """Most recent record per (mandi, variety) within the lookback window."""
     today = timezone.localdate()
-    qs = MandiPrice.objects.filter(crop=crop, date__gte=today - timedelta(days=days)).select_related(
+    qs = MandiPrice.objects.filter(crop=crop, date__gte=daily.data_date() - timedelta(days=days)).select_related(
         "mandi__district__state"
     )
     if state:
@@ -147,7 +147,7 @@ def mandis(request):
 @api_view(["GET"])
 def mandi_detail(request, pk):
     m = get_object_or_404(Mandi.objects.select_related("district__state"), pk=pk)
-    since = timezone.localdate() - timedelta(days=15)
+    since = daily.data_date() - timedelta(days=15)
     recent = (
         MandiPrice.objects.filter(mandi=m, date__gte=since).select_related("crop", "mandi__district__state")
         .order_by("-date")
@@ -274,8 +274,9 @@ def price_history(request):
     if not crop:
         raise ValidationError({"crop": "Required."})
     days = _int(request, "days", 30, 7, 730)
-    since = timezone.localdate() - timedelta(days=days)
-    stats_since = timezone.localdate() - timedelta(days=max(days, 180))
+    anchor = daily.data_date()
+    since = anchor - timedelta(days=days)
+    stats_since = anchor - timedelta(days=max(days, 180))
     variety = request.query_params.get("variety")
 
     mandi_param = request.query_params.get("mandi") or request.query_params.get("mandis") or ""
@@ -332,7 +333,7 @@ def nearby_mandis(lat, lon, radius_km, crop=None, limit=20, recent_days=15):
     s, n, w, e = geo.bounding_box(lat, lon, radius_km)
     qs = Mandi.objects.filter(latitude__range=(s, n), longitude__range=(w, e)).select_related("district__state")
     if crop:
-        qs = qs.filter(prices__crop=crop, prices__date__gte=timezone.localdate() - timedelta(days=recent_days)).distinct()
+        qs = qs.filter(prices__crop=crop, prices__date__gte=daily.data_date() - timedelta(days=recent_days)).distinct()
     cands = []
     for m in qs:
         d = geo.haversine_km(lat, lon, m.latitude, m.longitude)

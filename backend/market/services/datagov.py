@@ -292,6 +292,7 @@ def ingest(
                     stdout.write(f"  ... {stats.fetched} fetched, {saved} saved")
         saved += upserter.save(batch)
         daily.rebuild(upserter.min_date, upserter.max_date)
+        daily.data_date(fresh=True)
         log_row.status = "ok"
     except Exception as exc:  # recorded for the admin, then re-raised
         log_row.status = "error"

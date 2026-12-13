@@ -1,20 +1,19 @@
 from datetime import timedelta
 
 from django.db.models import Avg
-from django.utils import timezone
 
 from .models import Crop, Mandi, MandiPrice, Notification, PriceAlert, SavedComparison, VehicleType
 from .serializers import (
     CropSerializer, MandiSerializer, NotificationSerializer, PriceAlertSerializer, SavedComparisonSerializer,
 )
-from .services import clean, profit
+from .services import clean, daily, profit
 
 DEFAULT_QTY = 20  # quintals, for personalised recommendations
 
 
 def _state_trend(crop, state):
     """State-wide average modal price: latest week vs previous week."""
-    today = timezone.localdate()
+    today = daily.data_date()
     qs = clean.in_band(MandiPrice.objects.filter(crop=crop, mandi__district__state=state), crop.id, "modal_price")
     this = qs.filter(date__gt=today - timedelta(days=7)).aggregate(a=Avg("modal_price"))["a"]
     prev = qs.filter(date__gt=today - timedelta(days=14), date__lte=today - timedelta(days=7)).aggregate(a=Avg("modal_price"))["a"]

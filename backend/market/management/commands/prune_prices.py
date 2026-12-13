@@ -29,7 +29,9 @@ class Command(BaseCommand):
         parser.add_argument("--history-days", type=int, default=settings.HISTORY_RETENTION_DAYS)
 
     def handle(self, *args, **o):
-        today = timezone.localdate()
+        # Count back from the newest data, not from today: if fetching pauses,
+        # the last weeks of prices stay instead of being pruned away.
+        today = daily.data_date(fresh=True)
         if o["keep_days"]:
             cutoff = today - timedelta(days=o["keep_days"])
             oldest = MandiPrice.objects.aggregate(d=Min("date"))["d"]

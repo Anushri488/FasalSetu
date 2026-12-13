@@ -15,7 +15,6 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.core.cache import cache
-from django.utils import timezone
 
 SPREAD_FACTOR = 3  # min/max may be at most 3x away from the modal price
 OUTLIER_FACTOR = 4  # modal may be at most 4x away from the crop's national median
@@ -36,8 +35,9 @@ def price_band(crop_id: int) -> tuple[float, float] | None:
     if band is not None:
         return band or None
     from market.models import DailyPrice
+    from market.services.daily import data_date
 
-    since = timezone.localdate() - timedelta(days=BAND_DAYS)
+    since = data_date() - timedelta(days=BAND_DAYS)
     vals = sorted(
         DailyPrice.objects.filter(crop_id=crop_id, date__gte=since).values_list("modal", flat=True)[:SAMPLE_LIMIT]
     )

@@ -181,3 +181,18 @@ class OutlierTests(Fixture):
         self.assertLess(r.data["summary"]["highest"], 3000)
         h = APIClient().get("/api/prices/history/", {"crop": self.wheat.id, "state": st.id, "days": 7})
         self.assertLess(h.data["mandis"][0]["stats"]["highest"], 3000)
+
+
+class PausedFetchTests(Fixture):
+    def test_site_keeps_last_data_when_fetching_stops(self):
+        """If no new prices arrive for weeks, lists and pruning count back from the newest data, not today."""
+        from django.core.cache import cache
+        from django.core.management import call_command
+        from django.db.models import F
+        MandiPrice.objects.update(date=F("date") - timedelta(days=40))
+        cache.clear()
+        call_command("prune_prices", keep_days=20, history_days=120)
+        self.assertEqual(MandiPrice.objects.count(), 2)
+        r = APIClient().get("/api/prices/", {"crop": self.wheat.id})
+        self.assertEqual(r.data["count"], 2)
+        self.assertEqual(r.data["prices"][0]["days_old"], 40)  # the real age is still shown

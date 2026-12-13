@@ -16,7 +16,7 @@ from django.db.models import Avg, Max
 from django.utils import timezone
 
 from market.models import Crop, Mandi, MandiPrice, VehicleType
-from market.services import clean, geo
+from market.services import clean, daily, geo
 
 STALE_AFTER_DAYS = 7
 LOOKBACK_DAYS = 20  # matches PRICE_RETENTION_DAYS on the free tier
@@ -28,7 +28,7 @@ def money(x) -> float:
 
 def latest_modal_price(crop: Crop, mandi: Mandi, variety: str | None = None):
     """Average modal price across varieties on the most recent reported date."""
-    since = timezone.localdate() - timedelta(days=LOOKBACK_DAYS)
+    since = daily.data_date() - timedelta(days=LOOKBACK_DAYS)
     qs = MandiPrice.objects.filter(crop=crop, mandi=mandi, date__gte=since)
     if variety:
         qs = qs.filter(variety=variety)
