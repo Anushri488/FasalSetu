@@ -8,7 +8,8 @@ services:
     plan: free
     rootDir: backend
     buildCommand: bash build.sh
-    startCommand: gunicorn fasalsetu.wsgi:application --workers 2 --timeout 120
+    # 1 worker + threads: the free plan has 512 MB RAM and the ML libraries are large.
+    startCommand: gunicorn fasalsetu.wsgi:application --workers 1 --threads 4 --timeout 120
     healthCheckPath: /health/
     envVars:
       - key: PYTHON_VERSION
