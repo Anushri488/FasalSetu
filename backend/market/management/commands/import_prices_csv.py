@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from market.services import daily
 from market.services.datagov import CleanStats, Upserter, normalise
 
 ALIASES = {
@@ -65,4 +66,5 @@ class Command(BaseCommand):
                     saved += upserter.save(batch)
                     batch = []
             saved += upserter.save(batch)
+        daily.rebuild(upserter.min_date, upserter.max_date)
         self.stdout.write(self.style.SUCCESS(f"Read {stats.fetched}, saved {saved}, skipped {stats.skipped} {stats.reasons}"))

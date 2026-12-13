@@ -150,6 +150,9 @@ FORECAST_MAX_MAPE = float(os.environ.get("FORECAST_MAX_MAPE", 12))
 # Delete prices older than this many days (0 = keep forever). 60 keeps a
 # free 500 MB PostgreSQL (Supabase/Render) under its limit for all-India data.
 PRICE_RETENTION_DAYS = int(os.environ.get("PRICE_RETENTION_DAYS", 0))
+# Compact one-row-per-crop/mandi/day history (DailyPrice) kept for this long
+# (0 = forever). Trends and forecasting use it.
+HISTORY_RETENTION_DAYS = int(os.environ.get("HISTORY_RETENTION_DAYS", 0))
 
 LOGGING = {
     "version": 1,

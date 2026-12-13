@@ -19,7 +19,7 @@ from market.models import Crop, Mandi, MandiPrice, VehicleType
 from market.services import geo
 
 STALE_AFTER_DAYS = 7
-LOOKBACK_DAYS = 30
+LOOKBACK_DAYS = 20  # matches PRICE_RETENTION_DAYS on the free tier
 
 
 def money(x) -> float:

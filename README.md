@@ -161,7 +161,7 @@ GET /api/prices/?crop=Potato&state=Uttar Pradesh
 
 | Part | Service (free plan) | Notes |
 |---|---|---|
-| Database | **Supabase** PostgreSQL, 500 MB | `PRICE_RETENTION_DAYS=60` keeps all-India data under the limit; `run_daily` prunes old rows |
+| Database | **Supabase** PostgreSQL, 500 MB | Raw variety-wise rows are kept for `PRICE_RETENTION_DAYS=20`; a compact per-day table (`DailyPrice`: crop + mandi + date + modal/low/high) is kept for `HISTORY_RETENTION_DAYS=120` and powers trends and forecasts. `run_daily` prunes both, so the database stays around 400 MB |
 | API | **Render** free web service | Sleeps after 15 min idle, so the first request takes ~50 s to wake up |
 | Daily price fetch | **Your laptop** (Windows Task Scheduler) | data.gov.in refuses connections from outside India, so cloud runners (GitHub, Render US) cannot fetch. Missed days are filled automatically (`--catch-up-days 3`) |
 | Daily maintenance | **GitHub Actions** | Geocoding, alerts, pruning, forecasts at 21:00 IST. It also keeps Supabase active, since free projects pause after 7 idle days |

@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from django.core.management.base import BaseCommand
 
-from market.models import Crop, Mandi, MandiPrice
+from market.models import Crop, DailyPrice, Mandi
 from market.services.forecast import run_forecast
 
 
@@ -18,10 +18,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **o):
         since = timezone.localdate() - timedelta(days=90)
-        qs = MandiPrice.objects.filter(date__gte=since)
+        qs = DailyPrice.objects.filter(date__gte=since)
         if o["crop"]:
             qs = qs.filter(crop__name__iexact=o["crop"])
-        pairs = qs.values("crop_id", "mandi_id").annotate(n=Count("date", distinct=True)).order_by("-n")[: o["top"]]
+        pairs = qs.values("crop_id", "mandi_id").annotate(n=Count("id")).order_by("-n")[: o["top"]]
         stats = {}
         for p in pairs:
             run = run_forecast(Crop.objects.get(pk=p["crop_id"]), Mandi.objects.get(pk=p["mandi_id"]))

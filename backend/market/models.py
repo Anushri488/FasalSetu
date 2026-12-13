@@ -122,6 +122,26 @@ class MandiPrice(models.Model):
         return f"{self.crop} @ {self.mandi} {self.date}: {self.modal_price}"
 
 
+class DailyPrice(models.Model):
+    """Compact long-term history: one row per crop + mandi + day.
+
+    Built from MandiPrice (average modal across varieties, lowest min, highest
+    max, whole rupees). Raw MandiPrice rows are kept only for recent days;
+    trends and forecasting read from this table, so months of history fit in a
+    free 500 MB PostgreSQL.
+    """
+
+    crop = models.ForeignKey(Crop, on_delete=models.CASCADE, db_index=False, related_name="+")
+    mandi = models.ForeignKey(Mandi, on_delete=models.CASCADE, db_index=False, related_name="+")
+    date = models.DateField()
+    modal = models.PositiveIntegerField()
+    low = models.PositiveIntegerField()
+    high = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["crop", "mandi", "date"], name="uniq_daily_price")]
+
+
 class VehicleType(models.Model):
     """Hire rates used for transport estimates. Editable from Django admin."""
 

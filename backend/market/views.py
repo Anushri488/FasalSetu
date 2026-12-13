@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
 from .models import (
-    Crop, District, FavoriteMandi, IngestionLog, Mandi, MandiPrice, Notification, PriceAlert,
+    Crop, DailyPrice, District, FavoriteMandi, IngestionLog, Mandi, MandiPrice, Notification, PriceAlert,
     SavedComparison, State, UserCrop, VehicleType,
 )
 from .serializers import (
@@ -167,13 +167,15 @@ def vehicles(request):
 
 @api_view(["GET"])
 def meta(request):
-    agg = MandiPrice.objects.aggregate(last=Max("date"), first=Min("date"), n=Count("id"))
+    agg = MandiPrice.objects.aggregate(last=Max("date"), n=Count("id"))
+    agg["first"] = DailyPrice.objects.aggregate(d=Min("date"))["d"]
     last_run = IngestionLog.objects.filter(status="ok").first()
     return Response(
         {
             "last_price_date": agg["last"],
             "first_price_date": agg["first"],
             "total_records": agg["n"],
+            "history_days": DailyPrice.objects.values("date").distinct().count(),
             "mandis": Mandi.objects.count(),
             "crops": Crop.objects.count(),
             "last_fetch_at": last_run.finished_at if last_run else None,
@@ -195,7 +197,7 @@ def prices(request):
         raise ValidationError({"crop": "Required."})
     state = _resolve(State, request.query_params.get("state"))
     district = _resolve(District, request.query_params.get("district"))
-    days = _int(request, "days", 15, 1, 90)
+    days = _int(request, "days", 15, 1, 20)
     rows = latest_prices(crop, state=state, district=district, days=days)
 
     if q := (request.query_params.get("search") or "").strip().lower():
@@ -281,9 +283,14 @@ def price_history(request):
     if not mandi_ids and not state:
         raise ValidationError({"mandi": "Give one or more mandi ids, or a state for a state-wide average."})
 
-    base = MandiPrice.objects.filter(crop=crop, date__gte=stats_since)
+    # Long-term history lives in the compact DailyPrice table; a specific
+    # variety is only available from recent raw rows.
     if variety:
-        base = base.filter(variety=variety)
+        base = MandiPrice.objects.filter(crop=crop, date__gte=stats_since, variety=variety)
+        modal_f, low_f, high_f = "modal_price", "min_price", "max_price"
+    else:
+        base = DailyPrice.objects.filter(crop=crop, date__gte=stats_since)
+        modal_f, low_f, high_f = "modal", "low", "high"
 
     groups = []
     if mandi_ids:
@@ -294,7 +301,7 @@ def price_history(request):
 
     out = []
     for label, qs in groups:
-        rows = qs.values("date").annotate(modal=Avg("modal_price"), min=Min("min_price"), max=Max("max_price"), n=Count("id")).order_by("date")
+        rows = qs.values("date").annotate(modal=Avg(modal_f), min=Min(low_f), max=Max(high_f), n=Count("id")).order_by("date")
         full = [
             {"date": r["date"].isoformat(), "modal": round(float(r["modal"])), "min": float(r["min"]), "max": float(r["max"]), "markets": r["n"]}
             for r in rows
@@ -418,10 +425,7 @@ def price_forecast(request):
     run = forecast_svc.get_forecast(crop, mandi)
 
     hist_since = run.last_data_date - timedelta(days=60)
-    hist = (
-        MandiPrice.objects.filter(crop=crop, mandi=mandi, date__gte=hist_since)
-        .values("date").annotate(modal=Avg("modal_price")).order_by("date")
-    )
+    hist = DailyPrice.objects.filter(crop=crop, mandi=mandi, date__gte=hist_since).values("date", "modal").order_by("date")
     body = {
         "crop": CropSerializer(crop).data,
         "mandi": {"id": mandi.id, "name": mandi.name, "district": mandi.district.name},

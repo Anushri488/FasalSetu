@@ -120,6 +120,8 @@ class ForecastTests(Fixture):
             day = self.today - timedelta(days=i)
             p = 2000 + 200 * math.sin(i / 20)
             MandiPrice.objects.create(mandi=self.a, crop=self.wheat, date=day, min_price=p, max_price=p, modal_price=p)
+        from market.services import daily
+        daily.rebuild(self.today - timedelta(days=300), self.today)
         from market.services.forecast import run_forecast
         run = run_forecast(self.wheat, self.a)
         self.assertEqual(run.status, "ok", run.message)
@@ -127,3 +129,27 @@ class ForecastTests(Fixture):
         p = run.predictions.first()
         self.assertLessEqual(p.lower, p.predicted_price)
         self.assertGreaterEqual(p.upper, p.predicted_price)
+
+
+class DailyHistoryTests(Fixture):
+    def test_rebuild_averages_varieties_and_prune_keeps_history(self):
+        from django.core.management import call_command
+        from market.models import DailyPrice
+        from market.services import daily
+        old = self.today - timedelta(days=40)
+        MandiPrice.objects.create(mandi=self.a, crop=self.wheat, variety="X", date=old, min_price=2000, max_price=2400, modal_price=2200)
+        MandiPrice.objects.create(mandi=self.a, crop=self.wheat, variety="Y", date=old, min_price=2100, max_price=2600, modal_price=2400)
+        daily.rebuild(old, self.today)
+        d = DailyPrice.objects.get(crop=self.wheat, mandi=self.a, date=old)
+        self.assertEqual((d.modal, d.low, d.high), (2300, 2000, 2600))
+        # Raw rows older than 30 days are dropped, the daily row stays.
+        call_command("prune_prices", keep_days=30, history_days=0)
+        self.assertFalse(MandiPrice.objects.filter(date=old).exists())
+        self.assertTrue(DailyPrice.objects.filter(date=old).exists())
+
+    def test_history_endpoint_reads_daily_table(self):
+        from market.services import daily
+        daily.rebuild(self.today, self.today)
+        r = APIClient().get("/api/prices/history/", {"crop": self.wheat.id, "mandi": self.b.id, "days": 30})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["mandis"][0]["series"][0]["modal"], 2650)

@@ -45,7 +45,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **o):
         if o["clear"]:
+            demo_mandis = list(MandiPrice.objects.filter(source="demo").values_list("mandi_id", flat=True).distinct())
             n, _ = MandiPrice.objects.filter(source="demo").delete()
+            from market.models import DailyPrice
+            DailyPrice.objects.filter(mandi_id__in=demo_mandis).exclude(mandi__in=MandiPrice.objects.values("mandi")).delete()
             self.stdout.write(self.style.WARNING(f"Deleted {n} demo rows."))
             return
         rnd = random.Random(7)
@@ -81,4 +84,6 @@ class Command(BaseCommand):
                         source="demo",
                     ))
         MandiPrice.objects.bulk_create(rows, batch_size=2000, ignore_conflicts=True)
+        from market.services import daily
+        daily.rebuild(today - timedelta(days=o["days"]), today)
         self.stdout.write(self.style.SUCCESS(f"Created up to {len(rows)} DEMO price rows for {len(mandis)} UP mandis."))

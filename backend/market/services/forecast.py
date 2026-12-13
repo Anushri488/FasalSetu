@@ -26,10 +26,10 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 from django.conf import settings
-from django.db.models import Avg, Sum
+
 from django.utils import timezone
 
-from market.models import ForecastRun, MandiPrice, Prediction
+from market.models import DailyPrice, ForecastRun, Prediction
 
 log = logging.getLogger(__name__)
 
@@ -45,18 +45,14 @@ except Exception:  # pragma: no cover
 
 
 def load_series(crop, mandi) -> pd.DataFrame:
-    rows = (
-        MandiPrice.objects.filter(crop=crop, mandi=mandi)
-        .values("date")
-        .annotate(price=Avg("modal_price"), arrivals=Sum("arrival_qty"))
-        .order_by("date")
-    )
+    rows = DailyPrice.objects.filter(crop=crop, mandi=mandi).values("date", "modal").order_by("date")
     df = pd.DataFrame.from_records(rows)
     if df.empty:
         return df
+    df = df.rename(columns={"modal": "price"})
     df["date"] = pd.to_datetime(df["date"])
     df["price"] = df["price"].astype(float)
-    df["arrivals"] = pd.to_numeric(df["arrivals"], errors="coerce")
+    df["arrivals"] = np.nan  # arrivals are not reported by the daily data.gov.in feed
     df = df.set_index("date").asfreq("D")
     df["reported"] = df["price"].notna()
     # Use only the latest contiguous segment (gaps <= MAX_GAP_DAYS).
@@ -301,7 +297,7 @@ def run_forecast(crop, mandi) -> ForecastRun:
 
 def get_forecast(crop, mandi, refresh=False) -> ForecastRun:
     """Return a cached run if it is from today and covers the latest data."""
-    latest = MandiPrice.objects.filter(crop=crop, mandi=mandi).order_by("-date").values_list("date", flat=True).first()
+    latest = DailyPrice.objects.filter(crop=crop, mandi=mandi).order_by("-date").values_list("date", flat=True).first()
     run = ForecastRun.objects.filter(crop=crop, mandi=mandi).first()
     if (
         not refresh and run and latest and run.last_data_date >= latest

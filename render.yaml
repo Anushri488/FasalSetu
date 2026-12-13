@@ -29,6 +29,8 @@ services:
       - key: CSRF_TRUSTED_ORIGINS
         value: https://*.onrender.com
       - key: PRICE_RETENTION_DAYS
-        value: "60"
+        value: "20"
+      - key: HISTORY_RETENTION_DAYS
+        value: "120"
       - key: GEOCODER_USER_AGENT
         value: FasalSetu/1.0 (https://github.com/Anushri488/FasalSetu)

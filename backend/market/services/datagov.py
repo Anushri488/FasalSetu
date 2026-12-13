@@ -28,6 +28,7 @@ from django.utils import timezone
 
 from market.models import Crop, District, IngestionLog, Mandi, MandiPrice, State
 from market.reference import guess_category
+from market.services import daily
 
 log = logging.getLogger(__name__)
 
@@ -203,6 +204,8 @@ class Upserter:
 
     def __init__(self, source="datagov"):
         self.source = source
+        self.min_date = None  # range of dates written, for the DailyPrice rebuild
+        self.max_date = None
         self.states = {s.name.lower(): s for s in State.objects.all()}
         self.districts = {(d.state_id, d.name.lower()): d for d in District.objects.all()}
         self.mandis = {(m.district_id, m.name.lower()): m for m in Mandi.objects.all()}
@@ -246,6 +249,9 @@ class Upserter:
             )
         if not objs:
             return 0
+        dates = [k[4] for k in objs]
+        self.min_date = min([d for d in (self.min_date, min(dates)) if d])
+        self.max_date = max([d for d in (self.max_date, max(dates)) if d])
         with transaction.atomic():
             MandiPrice.objects.bulk_create(
                 list(objs.values()),
@@ -277,6 +283,7 @@ def ingest(
                 if stdout:
                     stdout.write(f"  ... {stats.fetched} fetched, {saved} saved")
         saved += upserter.save(batch)
+        daily.rebuild(upserter.min_date, upserter.max_date)
         log_row.status = "ok"
     except Exception as exc:  # recorded for the admin, then re-raised
         log_row.status = "error"
