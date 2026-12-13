@@ -6,6 +6,15 @@ FasalSetu helps farmers decide **where to sell** by comparing what they would ac
 Net realization = Quantity × Modal price − (transport + loading + unloading + commission + mandi fee + other)
 ```
 
+## Live
+
+| | URL |
+|---|---|
+| Website | https://fasal-setu-ten.vercel.app |
+| API | https://fasalsetu-api.onrender.com/api/ (health check: https://fasalsetu-api.onrender.com/health/) |
+
+The API runs on Render's free plan and sleeps after 15 minutes without traffic, so the first request after a pause can take about 50 seconds.
+
 The repository has three separate apps that share one API:
 
 | Folder | What | Stack |
