@@ -127,6 +127,11 @@ def districts(request):
     qs = District.objects.all()
     if s := request.query_params.get("state"):
         qs = qs.filter(state=_resolve(State, s))
+    # With a crop, list only districts that have reported it recently, so the
+    # farmer never picks a district that will show an empty table.
+    if c := request.query_params.get("crop"):
+        since = daily.data_date() - timedelta(days=15)
+        qs = qs.filter(mandis__prices__crop=_resolve(Crop, c), mandis__prices__date__gte=since).distinct()
     return Response(DistrictSerializer(qs, many=True).data)
 
 

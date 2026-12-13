@@ -40,7 +40,7 @@ export default function Explorer() {
             setDistrict(null)
           }}
         />
-        <DistrictSelect state={state} value={district} onChange={setDistrict} />
+        <DistrictSelect state={state} crop={crop} value={district} onChange={setDistrict} />
         <div>
           <label className="label" htmlFor="sort">
             {t('sortBy')}

@@ -59,9 +59,16 @@ export function StateSelect({ value, onChange, allowAll = true, id = 'state' }) 
   )
 }
 
-export function DistrictSelect({ state, value, onChange, id = 'district' }) {
+export function DistrictSelect({ state, crop, value, onChange, id = 'district' }) {
   const { t } = useApp()
-  const { data } = useAsync(() => (state ? cached('/districts/', { state }) : Promise.resolve([])), [state])
+  const { data } = useAsync(
+    () => (state ? cached('/districts/', crop ? { state, crop } : { state }) : Promise.resolve([])),
+    [state, crop],
+  )
+  // A district picked for another crop may have no prices for this one.
+  useEffect(() => {
+    if (data && value && !data.some((d) => d.id === value)) onChange(null)
+  }, [data, value, onChange])
   return (
     <div>
       <label className="label" htmlFor={id}>
