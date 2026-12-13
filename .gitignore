@@ -7,3 +7,4 @@ __pycache__/
 *.pyc
 db.sqlite3
 backend/staticfiles/
+backend/daily_fetch.log

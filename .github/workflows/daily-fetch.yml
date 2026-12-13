@@ -1,10 +1,14 @@
-# Fetches today's mandi prices every evening (IST) into the production DB,
-# geocodes new mandis, fires price alerts and refreshes forecasts.
+# Evening maintenance on the production DB: geocode new mandis, fire price
+# alerts, prune old rows, refresh forecasts. Also keeps the free Supabase
+# project active.
+# Price FETCHING is not done here: data.gov.in refuses connections from
+# outside India (GitHub runners are in the US). Prices are fetched from an
+# Indian machine instead - see scripts/daily_fetch.ps1.
 # Repo secrets needed: DATABASE_URL, DATA_GOV_IN_API_KEY, DJANGO_SECRET_KEY
-name: Daily mandi price fetch
+name: Daily maintenance
 on:
   schedule:
-    - cron: "30 13 * * *"   # 19:00 IST – most mandis have reported by then
+    - cron: "30 15 * * *"   # 21:00 IST, after the laptop fetch
   workflow_dispatch:
 jobs:
   fetch:
@@ -12,11 +16,23 @@ jobs:
     timeout-minutes: 60
     defaults: { run: { working-directory: backend } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - name: Check secrets
+        run: |
+          missing=0
+          for v in DATABASE_URL DATA_GOV_IN_API_KEY DJANGO_SECRET_KEY; do
+            if [ -z "${!v}" ]; then echo "::error::GitHub secret $v is missing or empty (Settings > Secrets and variables > Actions)"; missing=1; fi
+          done
+          case "$DATABASE_URL" in postgres://*|postgresql://*) ;; *) echo "::error::DATABASE_URL must start with postgresql:// (no quotes, no 'DATABASE_URL=' prefix)"; missing=1;; esac
+          exit $missing
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
       - run: pip install -r requirements.txt
-      - run: python manage.py run_daily
+      - run: python manage.py run_daily --skip-fetch
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}

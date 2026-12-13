@@ -163,13 +163,14 @@ GET /api/prices/?crop=Potato&state=Uttar Pradesh
 |---|---|---|
 | Database | **Supabase** PostgreSQL, 500 MB | `PRICE_RETENTION_DAYS=60` keeps all-India data under the limit; `run_daily` prunes old rows |
 | API | **Render** free web service | Sleeps after 15 min idle, so the first request takes ~50 s to wake up |
-| Daily data job | **GitHub Actions** | Runs at 19:00 IST. It also keeps Supabase active, since free projects pause after 7 idle days |
+| Daily price fetch | **Your laptop** (Windows Task Scheduler) | data.gov.in refuses connections from outside India, so cloud runners (GitHub, Render US) cannot fetch. Missed days are filled automatically (`--catch-up-days 3`) |
+| Daily maintenance | **GitHub Actions** | Geocoding, alerts, pruning, forecasts at 21:00 IST. It also keeps Supabase active, since free projects pause after 7 idle days |
 | Website | **Vercel** Hobby | |
 | Mobile APK | **Expo EAS** free build | |
 
 1. **Database.** Create a Supabase project (Mumbai region, Data API off). Copy the *Session pooler* URI into `DATABASE_URL` and add `?sslmode=require`. Run `python manage.py migrate` and `python manage.py seed_reference`. To move local data across, run `python manage.py copy_local_data --days 60`; otherwise use `backfill_prices --days 60`.
 2. **API.** In Render choose *New → Blueprint* and pick this repo ([render.yaml](render.yaml)). Then fill `DATABASE_URL` and `DATA_GOV_IN_API_KEY`, and set `CORS_ALLOWED_ORIGINS` to your Vercel URL.
-3. **Daily data.** In GitHub go to *Settings → Secrets and variables → Actions* and add `DATABASE_URL`, `DATA_GOV_IN_API_KEY` and `DJANGO_SECRET_KEY`.
+3. **Daily data.** On a Windows machine in India, with `backend/.env` pointing at Supabase, run `powershell -ExecutionPolicy Bypass -File scripts\install_daily_task.ps1` once. Output goes to `backend/daily_fetch.log`. For the maintenance job, go to GitHub *Settings → Secrets and variables → Actions* and add `DATABASE_URL`, `DATA_GOV_IN_API_KEY` and `DJANGO_SECRET_KEY`.
 4. **Web.** In Vercel import the repo, set the root directory to `web` and `VITE_API_URL=https://<your-api>.onrender.com/api`.
 5. **Mobile.** Set `EXPO_PUBLIC_API_URL` to the Render URL in `mobile/.env`, then run `npx eas-cli@latest build -p android --profile preview` to get an installable APK.
 
