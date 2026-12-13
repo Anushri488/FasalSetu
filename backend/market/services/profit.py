@@ -16,7 +16,7 @@ from django.db.models import Avg, Max
 from django.utils import timezone
 
 from market.models import Crop, Mandi, MandiPrice, VehicleType
-from market.services import geo
+from market.services import clean, geo
 
 STALE_AFTER_DAYS = 7
 LOOKBACK_DAYS = 20  # matches PRICE_RETENTION_DAYS on the free tier
@@ -32,6 +32,7 @@ def latest_modal_price(crop: Crop, mandi: Mandi, variety: str | None = None):
     qs = MandiPrice.objects.filter(crop=crop, mandi=mandi, date__gte=since)
     if variety:
         qs = qs.filter(variety=variety)
+    qs = clean.in_band(qs, crop.id, "modal_price")
     last = qs.aggregate(d=Max("date"))["d"]
     if not last:
         return None, None

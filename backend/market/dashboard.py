@@ -7,7 +7,7 @@ from .models import Crop, Mandi, MandiPrice, Notification, PriceAlert, SavedComp
 from .serializers import (
     CropSerializer, MandiSerializer, NotificationSerializer, PriceAlertSerializer, SavedComparisonSerializer,
 )
-from .services import profit
+from .services import clean, profit
 
 DEFAULT_QTY = 20  # quintals, for personalised recommendations
 
@@ -15,7 +15,7 @@ DEFAULT_QTY = 20  # quintals, for personalised recommendations
 def _state_trend(crop, state):
     """State-wide average modal price: latest week vs previous week."""
     today = timezone.localdate()
-    qs = MandiPrice.objects.filter(crop=crop, mandi__district__state=state)
+    qs = clean.in_band(MandiPrice.objects.filter(crop=crop, mandi__district__state=state), crop.id, "modal_price")
     this = qs.filter(date__gt=today - timedelta(days=7)).aggregate(a=Avg("modal_price"))["a"]
     prev = qs.filter(date__gt=today - timedelta(days=14), date__lte=today - timedelta(days=7)).aggregate(a=Avg("modal_price"))["a"]
     if not this:

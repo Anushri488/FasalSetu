@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from market.models import MandiPrice, Notification, PriceAlert
+from market.services import clean
 
 
 def check_alerts() -> int:
@@ -18,6 +19,7 @@ def check_alerts() -> int:
             qs = qs.filter(mandi__district__state_id=alert.user.home_district.state_id)
         else:
             continue
+        qs = clean.in_band(qs, alert.crop_id, "modal_price")
         if alert.last_triggered_price_date:
             qs = qs.filter(date__gt=alert.last_triggered_price_date)
         if alert.direction == PriceAlert.ABOVE:

@@ -30,6 +30,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from market.models import DailyPrice, ForecastRun, Prediction
+from market.services import clean
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +46,8 @@ except Exception:  # pragma: no cover
 
 
 def load_series(crop, mandi) -> pd.DataFrame:
-    rows = DailyPrice.objects.filter(crop=crop, mandi=mandi).values("date", "modal").order_by("date")
+    qs = clean.in_band(DailyPrice.objects.filter(crop=crop, mandi=mandi), crop.id, "modal")
+    rows = qs.values("date", "modal").order_by("date")
     df = pd.DataFrame.from_records(rows)
     if df.empty:
         return df

@@ -39,9 +39,18 @@ class NormaliseTests(TestCase):
     def test_rejects_modal_far_outside_range(self):
         self.assertIsNone(normalise(self.rec(modal_price="150000"), CleanStats()))
 
+    def test_clamps_absurd_max(self):
+        """Modal 558 with max 3500 is a typo: max is pulled back to 3x modal, the row is kept."""
+        s = CleanStats()
+        r = normalise(self.rec(min_price="550", max_price="3500", modal_price="558"), s)
+        self.assertEqual((r.min_price, r.max_price), (Decimal("550"), Decimal("1674.00")))
+        self.assertEqual((s.skipped, s.reasons.get("range_clamped")), (0, 1))
+
 
 class Fixture(TestCase):
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.today = timezone.localdate()
         s = State.objects.create(name="Uttar Pradesh")
         d = District.objects.create(state=s, name="Kannauj")
@@ -153,3 +162,22 @@ class DailyHistoryTests(Fixture):
         r = APIClient().get("/api/prices/history/", {"crop": self.wheat.id, "mandi": self.b.id, "days": 30})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data["mandis"][0]["series"][0]["modal"], 2650)
+
+
+class OutlierTests(Fixture):
+    def test_tenfold_price_is_left_out(self):
+        """One mandi reporting ~10x the national price (an extra zero) is ignored."""
+        from market.services import daily
+        st, d = self.a.district.state, self.a.district
+        for i in range(40):
+            m = Mandi.objects.create(district=d, name=f"M{i}")
+            MandiPrice.objects.create(mandi=m, crop=self.wheat, date=self.today, min_price=2400, max_price=2700, modal_price=2550)
+        bad = Mandi.objects.create(district=d, name="Typo")
+        MandiPrice.objects.create(mandi=bad, crop=self.wheat, date=self.today, min_price=25500, max_price=25500, modal_price=25500)
+        daily.rebuild(self.today, self.today)
+        r = APIClient().get("/api/prices/", {"crop": self.wheat.id, "state": st.id})
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("Typo", [p["market"] for p in r.data["prices"]])
+        self.assertLess(r.data["summary"]["highest"], 3000)
+        h = APIClient().get("/api/prices/history/", {"crop": self.wheat.id, "state": st.id, "days": 7})
+        self.assertLess(h.data["mandis"][0]["stats"]["highest"], 3000)

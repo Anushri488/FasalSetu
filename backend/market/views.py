@@ -22,7 +22,7 @@ from .serializers import (
     VehicleTypeSerializer,
 )
 from .services import forecast as forecast_svc
-from .services import geo, profit
+from .services import clean, geo, profit
 
 
 class ExternalThrottle(UserRateThrottle):
@@ -93,6 +93,7 @@ def latest_prices(crop, *, state=None, district=None, mandi_ids=None, days=15):
         qs = qs.filter(mandi__district=district)
     if mandi_ids is not None:
         qs = qs.filter(mandi_id__in=mandi_ids)
+    qs = clean.in_band(qs, crop.id, "modal_price")
     seen, rows = set(), []
     for p in qs.order_by("-date", "mandi_id"):
         key = (p.mandi_id, p.variety, p.grade)
@@ -291,6 +292,7 @@ def price_history(request):
     else:
         base = DailyPrice.objects.filter(crop=crop, date__gte=stats_since)
         modal_f, low_f, high_f = "modal", "low", "high"
+    base = clean.in_band(base, crop.id, modal_f)
 
     groups = []
     if mandi_ids:

@@ -28,7 +28,7 @@ from django.utils import timezone
 
 from market.models import Crop, District, IngestionLog, Mandi, MandiPrice, State
 from market.reference import guess_category
-from market.services import daily
+from market.services import clean, daily
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +87,10 @@ class CleanStats:
         self.skipped += 1
         self.reasons[reason] = self.reasons.get(reason, 0) + 1
 
+    def note(self, reason):
+        """Count a fix-up on a row that is still kept."""
+        self.reasons[reason] = self.reasons.get(reason, 0) + 1
+
 
 def normalise(raw: dict, stats: CleanStats) -> NormalisedRecord | None:
     """Validate and clean one API record. Returns None for unusable rows."""
@@ -120,6 +124,10 @@ def normalise(raw: dict, stats: CleanStats) -> NormalisedRecord | None:
     if md > Decimal("1000000"):
         stats.skip("implausible_price")
         return None
+    cmn, cmx = clean.clamp_range(mn, mx, md)
+    if (cmn, cmx) != (mn, mx):
+        stats.note("range_clamped")
+        mn, mx = cmn.quantize(Decimal("0.01")), cmx.quantize(Decimal("0.01"))
     arrival = _parse_price(r.get("arrivals_in_qtl") or r.get("arrival") or r.get("arrivals"))
     return NormalisedRecord(
         state=state.title() if state.isupper() else state,
