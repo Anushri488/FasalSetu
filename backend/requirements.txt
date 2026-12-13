@@ -1,0 +1,15 @@
+Django>=5.1,<6
+djangorestframework>=3.15
+djangorestframework-simplejwt>=5.3
+django-cors-headers>=4.4
+dj-database-url>=2.2
+psycopg[binary]>=3.2
+python-dotenv>=1.0
+whitenoise>=6.7
+gunicorn>=23.0
+requests>=2.32
+pandas>=2.2
+numpy>=1.26
+scikit-learn>=1.5
+xgboost>=2.1
+statsmodels>=0.14

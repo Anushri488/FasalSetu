@@ -1,0 +1,129 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from accounts.models import User
+from market.models import Crop, District, Mandi, MandiPrice, Notification, PriceAlert, State, VehicleType
+from market.services import profit
+from market.services.alerts import check_alerts
+from market.services.datagov import CleanStats, normalise
+
+
+class NormaliseTests(TestCase):
+    def rec(self, **kw):
+        base = {"state": "Uttar Pradesh", "district": "Kannauj", "market": "Kannauj", "commodity": "Potato",
+                "variety": "Local", "grade": "FAQ", "arrival_date": "01/02/2024",
+                "min_price": "1200", "max_price": "1800", "modal_price": "1500"}
+        base.update(kw)
+        return base
+
+    def test_valid(self):
+        r = normalise(self.rec(), CleanStats())
+        self.assertEqual(r.modal_price, Decimal("1500"))
+        self.assertEqual(r.date.isoformat(), "2024-02-01")
+
+    def test_capitalised_keys_from_history_resource(self):
+        raw = {k.title(): v for k, v in self.rec().items()}
+        raw["Arrival_Date"] = raw.pop("Arrival_Date", "01/02/2024")
+        self.assertIsNotNone(normalise(raw, CleanStats()))
+
+    def test_rejects_zero_modal_and_swaps_min_max(self):
+        s = CleanStats()
+        self.assertIsNone(normalise(self.rec(modal_price="0"), s))
+        r = normalise(self.rec(min_price="1800", max_price="1200"), s)
+        self.assertEqual((r.min_price, r.max_price), (Decimal("1200"), Decimal("1800")))
+
+    def test_rejects_modal_far_outside_range(self):
+        self.assertIsNone(normalise(self.rec(modal_price="150000"), CleanStats()))
+
+
+class Fixture(TestCase):
+    def setUp(self):
+        self.today = timezone.localdate()
+        s = State.objects.create(name="Uttar Pradesh")
+        d = District.objects.create(state=s, name="Kannauj")
+        self.a = Mandi.objects.create(district=d, name="A", latitude=27.0, longitude=79.9)
+        self.b = Mandi.objects.create(district=d, name="B", latitude=27.5, longitude=80.5)
+        self.wheat = Crop.objects.create(name="Wheat")
+        for m, price in ((self.a, 2500), (self.b, 2650)):
+            MandiPrice.objects.create(mandi=m, crop=self.wheat, date=self.today, min_price=price, max_price=price, modal_price=price)
+        self.user = User.objects.create_user(phone="9876543210", password="secret123", name="Ram", home_district=d)
+
+
+class ProfitTests(Fixture):
+    def test_example_from_spec(self):
+        """50 qtl wheat: A @2500 with ₹1000 transport vs B @2650 with ₹5000 -> B better by ₹3500."""
+        res = profit.calculate(
+            crop=self.wheat, quantity=50, mandis=[self.a, self.b],
+            overrides_by_mandi={self.a.id: {"transport_cost": 1000}, self.b.id: {"transport_cost": 5000}},
+            loading_per_qtl=0, unloading_per_qtl=0, commission_pct=0, market_fee_pct=0, other_costs=0,
+        )
+        self.assertEqual([o["net_realization"] for o in res["options"]], [127500, 124000])
+        self.assertEqual(res["recommendation"]["mandi"], "B")
+        self.assertEqual(res["recommendation"]["gain_vs_next"], 3500)
+
+    def test_vehicle_trips_and_min_charge(self):
+        v = VehicleType(name="t", capacity_quintals=40, rate_per_km=10, min_charge=800, return_trip_factor=1)
+        t = profit.transport_cost(50, Decimal(90), v)
+        self.assertEqual(t["trips"], 3)
+        self.assertEqual(t["cost"], 2400)  # max(800, 500) * 3
+
+
+class ApiTests(Fixture):
+    def test_prices_endpoint(self):
+        r = APIClient().get("/api/prices/", {"crop": "Wheat", "state": "Uttar Pradesh"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["prices"][0]["market"], "B")
+        self.assertEqual(r.data["summary"]["highest"], 2650)
+
+    def test_forecast_insufficient_data(self):
+        r = APIClient().get("/api/prices/forecast/", {"crop": self.wheat.id, "mandi": self.a.id})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["status"], "insufficient")
+        self.assertEqual(r.data["predictions"], [])
+
+    def test_register_login_and_dashboard(self):
+        c = APIClient()
+        r = c.post("/api/auth/register/", {"phone": "9123456789", "name": "Sita", "password": "kheti2024"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        r = c.post("/api/auth/token/", {"phone": "9123456789", "password": "kheti2024"}, format="json")
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+        self.assertEqual(c.post("/api/me/crops/", {"crop": self.wheat.id}, format="json").status_code, 201)
+        r = c.get("/api/dashboard/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["crops"][0]["crop"]["name"], "Wheat")
+
+    def test_alerts_are_private(self):
+        PriceAlert.objects.create(user=self.user, crop=self.wheat, target_price=2000)
+        other = User.objects.create_user(phone="9000000001", password="x12345678", name="Other")
+        c = APIClient()
+        c.force_authenticate(other)
+        self.assertEqual(c.get("/api/alerts/").data, [])
+
+
+class AlertTests(Fixture):
+    def test_alert_triggers_once(self):
+        PriceAlert.objects.create(user=self.user, crop=self.wheat, mandi=self.b, target_price=2600)
+        self.assertEqual(check_alerts(), 1)
+        self.assertEqual(check_alerts(), 0)
+        self.assertEqual(Notification.objects.count(), 1)
+
+
+@override_settings(FORECAST_MIN_POINTS=60, FORECAST_MAX_MAPE=50)
+class ForecastTests(Fixture):
+    def test_forecast_on_smooth_series(self):
+        import math
+        for i in range(1, 200):
+            day = self.today - timedelta(days=i)
+            p = 2000 + 200 * math.sin(i / 20)
+            MandiPrice.objects.create(mandi=self.a, crop=self.wheat, date=day, min_price=p, max_price=p, modal_price=p)
+        from market.services.forecast import run_forecast
+        run = run_forecast(self.wheat, self.a)
+        self.assertEqual(run.status, "ok", run.message)
+        self.assertEqual(run.predictions.count(), 15)
+        p = run.predictions.first()
+        self.assertLessEqual(p.lower, p.predicted_price)
+        self.assertGreaterEqual(p.upper, p.predicted_price)
